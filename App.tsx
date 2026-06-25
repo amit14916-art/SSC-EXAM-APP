@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Text, TouchableOpacity, SafeAreaView, Platform, StatusBar as RNStatusBar, Alert } from 'react-native';
+import { View, StyleSheet, Text, TouchableOpacity, Platform, StatusBar as RNStatusBar, Alert } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { AppProvider, useAppState } from './src/context/AppContext';
@@ -200,9 +201,11 @@ function MainAppShell() {
 
 export default function App() {
   return (
-    <AppProvider>
-      <MainAppShell />
-    </AppProvider>
+    <SafeAreaProvider>
+      <AppProvider>
+        <MainAppShell />
+      </AppProvider>
+    </SafeAreaProvider>
   );
 }
 

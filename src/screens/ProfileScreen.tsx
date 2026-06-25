@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView, 
   Platform 
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppState } from '../context/AppContext';
 import { FormInput } from '../components/FormInput';
@@ -16,12 +17,59 @@ import { AppDocumentPicker } from '../components/DocumentPicker';
 import { validateProfile, ProfileData, AcademicRecord } from '../utils/validator';
 import { generateStrongPassword } from '../utils/passwordGenerator';
 
-type TabType = 'personal' | 'contact' | 'academic' | 'documents';
+type StepType = 1 | 2 | 3 | 4;
 
 export const ProfileScreen: React.FC = () => {
   const { profile, saveProfile, credentials, saveCredentials } = useAppState();
-  const [activeTab, setActiveTab] = useState<TabType>('personal');
+  const [currentStep, setCurrentStep] = useState<StepType>(1);
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const validateStep = (step: StepType): boolean => {
+    const data = getProfileObject();
+    const validationErrors = validateProfile(data);
+    const stepErrors: Record<string, string> = {};
+
+    if (step === 1) {
+      if (validationErrors.fullName) stepErrors.fullName = validationErrors.fullName;
+      if (validationErrors.fatherName) stepErrors.fatherName = validationErrors.fatherName;
+      if (validationErrors.motherName) stepErrors.motherName = validationErrors.motherName;
+      if (validationErrors.dob) stepErrors.dob = validationErrors.dob;
+      if (validationErrors.gender) stepErrors.gender = validationErrors.gender;
+      if (validationErrors.category) stepErrors.category = validationErrors.category;
+    } else if (step === 2) {
+      if (validationErrors.email) stepErrors.email = validationErrors.email;
+      if (validationErrors.phone) stepErrors.phone = validationErrors.phone;
+      if (validationErrors.address) stepErrors.address = validationErrors.address;
+    } else if (step === 3) {
+      Object.keys(validationErrors).forEach(k => {
+        if (k.startsWith('tenth') || k.startsWith('twelfth') || k.startsWith('graduation')) {
+          stepErrors[k] = validationErrors[k];
+        }
+      });
+    } else if (step === 4) {
+      if (validationErrors.photo) stepErrors.photo = validationErrors.photo;
+      if (validationErrors.signature) stepErrors.signature = validationErrors.signature;
+      if (validationErrors.aadhaarNumber) stepErrors.aadhaarNumber = validationErrors.aadhaarNumber;
+    }
+
+    setErrors(stepErrors);
+    
+    if (Object.keys(stepErrors).length > 0) {
+      Alert.alert('Validation Error', 'Please correct the fields highlighted in red before proceeding.');
+      return false;
+    }
+    return true;
+  };
+
+  const handleNext = () => {
+    if (validateStep(currentStep)) {
+      setCurrentStep((prev) => (prev + 1) as StepType);
+    }
+  };
+
+  const handleBack = () => {
+    setCurrentStep((prev) => (prev - 1) as StepType);
+  };
   
   // Local Form state
   const [fullName, setFullName] = useState('');
@@ -55,9 +103,10 @@ export const ProfileScreen: React.FC = () => {
   const [gradScoreType, setGradScoreType] = useState<'Percentage' | 'CGPA'>('Percentage');
   const [gradScore, setGradScore] = useState('');
 
-  // Documents
+  // Documents & Identity
   const [photo, setPhoto] = useState<any>(undefined);
   const [signature, setSignature] = useState<any>(undefined);
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
 
   // Credentials
   const [regNo, setRegNo] = useState('');
@@ -103,6 +152,7 @@ export const ProfileScreen: React.FC = () => {
 
       setPhoto(profile.photo);
       setSignature(profile.signature);
+      setAadhaarNumber(profile.aadhaarNumber || '');
     }
 
     if (credentials) {
@@ -154,6 +204,7 @@ export const ProfileScreen: React.FC = () => {
       } : undefined,
       photo,
       signature,
+      aadhaarNumber,
     };
   };
 
@@ -163,15 +214,15 @@ export const ProfileScreen: React.FC = () => {
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
-      // Determine which tab has the error
+      // Determine which step has the error
       if (validationErrors.fullName || validationErrors.fatherName || validationErrors.motherName || validationErrors.dob || validationErrors.gender || validationErrors.category) {
-        setActiveTab('personal');
+        setCurrentStep(1);
       } else if (validationErrors.email || validationErrors.phone || validationErrors.address) {
-        setActiveTab('contact');
+        setCurrentStep(2);
       } else if (Object.keys(validationErrors).some(k => k.startsWith('tenth') || k.startsWith('twelfth') || k.startsWith('graduation'))) {
-        setActiveTab('academic');
-      } else if (validationErrors.photo || validationErrors.signature) {
-        setActiveTab('documents');
+        setCurrentStep(3);
+      } else if (validationErrors.photo || validationErrors.signature || validationErrors.aadhaarNumber) {
+        setCurrentStep(4);
       }
       Alert.alert('Validation Error', 'Please check the form for fields that do not match SSC registration constraints.');
       return;
@@ -190,490 +241,594 @@ export const ProfileScreen: React.FC = () => {
     }
   };
 
+  const renderProgressBar = () => {
+    const steps = [
+      { id: 1, label: 'Personal' },
+      { id: 2, label: 'Contact' },
+      { id: 3, label: 'Academic' },
+      { id: 4, label: 'Identity & Docs' },
+    ];
+
+    return (
+      <View style={styles.wizardHeader}>
+        {steps.map((s, idx) => {
+          const isActive = currentStep === s.id;
+          const isCompleted = currentStep > s.id;
+          return (
+            <React.Fragment key={s.id}>
+              <View style={styles.stepWrapper}>
+                <View style={[
+                  styles.stepCircle,
+                  isActive && styles.stepCircleActive,
+                  isCompleted && styles.stepCircleCompleted
+                ]}>
+                  {isCompleted ? (
+                    <Ionicons name="checkmark" size={16} color="#fff" />
+                  ) : (
+                    <Text style={[
+                      styles.stepNumber,
+                      isActive && styles.stepNumberActive
+                    ]}>{s.id}</Text>
+                  )}
+                </View>
+                <Text style={[
+                  styles.stepLabel,
+                  isActive && styles.stepLabelActive
+                ]} numberOfLines={1}>
+                  {s.label}
+                </Text>
+              </View>
+              {idx < steps.length - 1 && (
+                <View style={[
+                  styles.stepConnector,
+                  currentStep > s.id && styles.stepConnectorCompleted
+                ]} />
+              )}
+            </React.Fragment>
+          );
+        })}
+      </View>
+    );
+  };
+
   return (
     <KeyboardAvoidingView 
       style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <View style={styles.container}>
-        <View style={styles.tabBar}>
-          <TouchableOpacity 
-            style={[styles.tab, activeTab === 'personal' && styles.activeTab]}
-            onPress={() => setActiveTab('personal')}
-          >
-            <Ionicons name="person-outline" size={20} color={activeTab === 'personal' ? '#3182ce' : '#718096'} />
-            <Text style={[styles.tabText, activeTab === 'personal' && styles.activeTabText]}>Personal</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.tab, activeTab === 'contact' && styles.activeTab]}
-            onPress={() => setActiveTab('contact')}
-          >
-            <Ionicons name="call-outline" size={20} color={activeTab === 'contact' ? '#3182ce' : '#718096'} />
-            <Text style={[styles.tabText, activeTab === 'contact' && styles.activeTabText]}>Contact</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.tab, activeTab === 'academic' && styles.activeTab]}
-            onPress={() => setActiveTab('academic')}
-          >
-            <Ionicons name="school-outline" size={20} color={activeTab === 'academic' ? '#3182ce' : '#718096'} />
-            <Text style={[styles.tabText, activeTab === 'academic' && styles.activeTabText]}>Academic</Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.tab, activeTab === 'documents' && styles.activeTab]}
-            onPress={() => setActiveTab('documents')}
-          >
-            <Ionicons name="document-attach-outline" size={20} color={activeTab === 'documents' ? '#3182ce' : '#718096'} />
-            <Text style={[styles.tabText, activeTab === 'documents' && styles.activeTabText]}>Docs</Text>
-          </TouchableOpacity>
-        </View>
+      <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
+        <View style={styles.container}>
+          {renderProgressBar()}
 
-        <ScrollView contentContainerStyle={styles.scrollContent}>
-          {activeTab === 'personal' && (
-            <View style={styles.formSection}>
-              <Text style={styles.sectionHeader}>Personal Details (As in 10th Certificate)</Text>
-              
-              <FormInput 
-                label="Full Candidate Name" 
-                value={fullName}
-                onChangeText={setFullName}
-                placeholder="e.g. HARISH KUMAR"
-                error={errors.fullName}
-                required
-                autoCapitalize="characters"
-              />
-
-              <FormInput 
-                label="Father's Name" 
-                value={fatherName}
-                onChangeText={setFatherName}
-                placeholder="e.g. RAMESH CHANDRA"
-                error={errors.fatherName}
-                required
-                autoCapitalize="characters"
-              />
-
-              <FormInput 
-                label="Mother's Name" 
-                value={motherName}
-                onChangeText={setMotherName}
-                placeholder="e.g. SUNEETA DEVI"
-                error={errors.motherName}
-                required
-                autoCapitalize="characters"
-              />
-
-              <FormInput 
-                label="Date of Birth" 
-                value={dob}
-                onChangeText={setDob}
-                placeholder="YYYY-MM-DD"
-                error={errors.dob}
-                required
-              />
-
-              <View style={styles.dropdownContainer}>
-                <Text style={styles.dropdownLabel}>Gender *</Text>
-                <View style={styles.row}>
-                  {['Male', 'Female', 'Transgender'].map((g) => (
-                    <TouchableOpacity 
-                      key={g}
-                      style={[styles.radioBtn, gender === g && styles.radioBtnActive]}
-                      onPress={() => setGender(g as any)}
-                    >
-                      <Text style={[styles.radioBtnText, gender === g && styles.radioBtnTextActive]}>{g}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                {errors.gender ? <Text style={styles.fieldError}>{errors.gender}</Text> : null}
-              </View>
-
-              <View style={styles.dropdownContainer}>
-                <Text style={styles.dropdownLabel}>Category *</Text>
-                <View style={styles.rowWrap}>
-                  {['UR', 'OBC', 'SC', 'ST', 'EWS'].map((c) => (
-                    <TouchableOpacity 
-                      key={c}
-                      style={[styles.radioBtn, category === c && styles.radioBtnActive, { marginBottom: 8 }]}
-                      onPress={() => setCategory(c as any)}
-                    >
-                      <Text style={[styles.radioBtnText, category === c && styles.radioBtnTextActive]}>{c}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                {errors.category ? <Text style={styles.fieldError}>{errors.category}</Text> : null}
-              </View>
-
-              <View style={styles.dropdownContainer}>
-                <Text style={styles.dropdownLabel}>Minority Status</Text>
-                <View style={styles.row}>
-                  <TouchableOpacity 
-                    style={[styles.radioBtn, minorityStatus === true && styles.radioBtnActive]}
-                    onPress={() => setMinorityStatus(true)}
-                  >
-                    <Text style={[styles.radioBtnText, minorityStatus === true && styles.radioBtnTextActive]}>Yes</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity 
-                    style={[styles.radioBtn, minorityStatus === false && styles.radioBtnActive]}
-                    onPress={() => setMinorityStatus(false)}
-                  >
-                    <Text style={[styles.radioBtnText, minorityStatus === false && styles.radioBtnTextActive]}>No</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-          )}
-
-          {activeTab === 'contact' && (
-            <View style={styles.formSection}>
-              <Text style={styles.sectionHeader}>Contact Information</Text>
-              
-              <FormInput 
-                label="Email Address" 
-                value={email}
-                onChangeText={setEmail}
-                placeholder="e.g. candidate@domain.com"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                error={errors.email}
-                required
-              />
-
-              <FormInput 
-                label="Mobile Number" 
-                value={phone}
-                onChangeText={setPhone}
-                placeholder="10-digit mobile number"
-                keyboardType="phone-pad"
-                maxLength={10}
-                error={errors.phone}
-                required
-              />
-
-              <FormInput 
-                label="Permanent Address" 
-                value={address}
-                onChangeText={setAddress}
-                placeholder="Enter complete postal address with PIN code"
-                multiline
-                numberOfLines={3}
-                style={{ height: 80, textAlignVertical: 'top', paddingTop: 8 }}
-                error={errors.address}
-                required
-              />
-            </View>
-          )}
-
-          {activeTab === 'academic' && (
-            <View style={styles.formSection}>
-              <Text style={styles.sectionHeader}>Matriculation (10th) Records *</Text>
-              
-              <FormInput 
-                label="10th Board Name" 
-                value={tenthBoard}
-                onChangeText={setTenthBoard}
-                placeholder="e.g. CBSE, ICSE, UP Board"
-                error={errors['tenth.boardOrUniversity']}
-                required
-              />
-              <View style={styles.row}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <FormInput 
-                    label="Roll Number" 
-                    value={tenthRoll}
-                    onChangeText={setTenthRoll}
-                    placeholder="10th Roll No"
-                    error={errors['tenth.rollNo']}
-                    required
-                  />
-                </View>
-                <View style={{ flex: 1, marginLeft: 8 }}>
-                  <FormInput 
-                    label="Passing Year" 
-                    value={tenthYear}
-                    onChangeText={setTenthYear}
-                    placeholder="e.g. 2018"
-                    keyboardType="numeric"
-                    maxLength={4}
-                    error={errors['tenth.passingYear']}
-                    required
-                  />
-                </View>
-              </View>
-
-              <View style={styles.dropdownContainer}>
-                <Text style={styles.dropdownLabel}>Score Type</Text>
-                <View style={styles.row}>
-                  <TouchableOpacity 
-                    style={[styles.radioBtn, tenthScoreType === 'Percentage' && styles.radioBtnActive]}
-                    onPress={() => setTenthScoreType('Percentage')}
-                  >
-                    <Text style={[styles.radioBtnText, tenthScoreType === 'Percentage' && styles.radioBtnTextActive]}>Percentage</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity 
-                    style={[styles.radioBtn, tenthScoreType === 'CGPA' && styles.radioBtnActive]}
-                    onPress={() => setTenthScoreType('CGPA')}
-                  >
-                    <Text style={[styles.radioBtnText, tenthScoreType === 'CGPA' && styles.radioBtnTextActive]}>CGPA</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <FormInput 
-                label={tenthScoreType === 'Percentage' ? "Percentage (%)" : "CGPA (Out of 10)"}
-                value={tenthScore}
-                onChangeText={setTenthScore}
-                placeholder={tenthScoreType === 'Percentage' ? "e.g. 84.5" : "e.g. 8.8"}
-                keyboardType="numeric"
-                error={errors['tenth.score']}
-                required
-              />
-
-              <View style={styles.separator} />
-
-              <Text style={styles.sectionHeader}>Higher Secondary (12th) Records (Optional)</Text>
-              
-              <FormInput 
-                label="12th Board Name" 
-                value={twelfthBoard}
-                onChangeText={setTwelfthBoard}
-                placeholder="e.g. CBSE, GSEB, Bihar Board"
-                error={errors['twelfth.boardOrUniversity']}
-              />
-              <View style={styles.row}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <FormInput 
-                    label="Roll Number" 
-                    value={twelfthRoll}
-                    onChangeText={setTwelfthRoll}
-                    placeholder="12th Roll No"
-                    error={errors['twelfth.rollNo']}
-                  />
-                </View>
-                <View style={{ flex: 1, marginLeft: 8 }}>
-                  <FormInput 
-                    label="Passing Year" 
-                    value={twelfthYear}
-                    onChangeText={setTwelfthYear}
-                    placeholder="e.g. 2020"
-                    keyboardType="numeric"
-                    maxLength={4}
-                    error={errors['twelfth.passingYear']}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.dropdownContainer}>
-                <Text style={styles.dropdownLabel}>Score Type</Text>
-                <View style={styles.row}>
-                  <TouchableOpacity 
-                    style={[styles.radioBtn, twelfthScoreType === 'Percentage' && styles.radioBtnActive]}
-                    onPress={() => setTwelfthScoreType('Percentage')}
-                  >
-                    <Text style={[styles.radioBtnText, twelfthScoreType === 'Percentage' && styles.radioBtnTextActive]}>Percentage</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity 
-                    style={[styles.radioBtn, twelfthScoreType === 'CGPA' && styles.radioBtnActive]}
-                    onPress={() => setTwelfthScoreType('CGPA')}
-                  >
-                    <Text style={[styles.radioBtnText, twelfthScoreType === 'CGPA' && styles.radioBtnTextActive]}>CGPA</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <FormInput 
-                label={twelfthScoreType === 'Percentage' ? "Percentage (%)" : "CGPA"}
-                value={twelfthScore}
-                onChangeText={setTwelfthScore}
-                placeholder="e.g. 78.2"
-                keyboardType="numeric"
-                error={errors['twelfth.score']}
-              />
-
-              <View style={styles.separator} />
-
-              <Text style={styles.sectionHeader}>Graduation Records (Optional)</Text>
-              
-              <FormInput 
-                label="Degree Name & Discipline" 
-                value={gradDegree}
-                onChangeText={setGradDegree}
-                placeholder="e.g. B.Tech Computer Science, B.Sc Physics"
-                error={errors['graduation.rollNo']}
-              />
-
-              <FormInput 
-                label="University / Institute" 
-                value={gradUniv}
-                onChangeText={setGradUniv}
-                placeholder="e.g. Delhi University, VTU"
-                error={errors['graduation.boardOrUniversity']}
-              />
-
-              <View style={styles.row}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <FormInput 
-                    label="Graduation Passing Year" 
-                    value={gradYear}
-                    onChangeText={setGradYear}
-                    placeholder="e.g. 2023"
-                    keyboardType="numeric"
-                    maxLength={4}
-                    error={errors['graduation.passingYear']}
-                  />
-                </View>
-                <View style={{ flex: 1, marginLeft: 8 }}>
-                  <FormInput 
-                    label={gradScoreType === 'Percentage' ? "Percentage (%)" : "CGPA"}
-                    value={gradScore}
-                    onChangeText={setGradScore}
-                    placeholder="e.g. 72.4"
-                    keyboardType="numeric"
-                    error={errors['graduation.score']}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.dropdownContainer}>
-                <Text style={styles.dropdownLabel}>Score Type</Text>
-                <View style={styles.row}>
-                  <TouchableOpacity 
-                    style={[styles.radioBtn, gradScoreType === 'Percentage' && styles.radioBtnActive]}
-                    onPress={() => setGradScoreType('Percentage')}
-                  >
-                    <Text style={[styles.radioBtnText, gradScoreType === 'Percentage' && styles.radioBtnTextActive]}>Percentage</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity 
-                    style={[styles.radioBtn, gradScoreType === 'CGPA' && styles.radioBtnActive]}
-                    onPress={() => setGradScoreType('CGPA')}
-                  >
-                    <Text style={[styles.radioBtnText, gradScoreType === 'CGPA' && styles.radioBtnTextActive]}>CGPA</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-            </View>
-          )}
-
-          {activeTab === 'documents' && (
-            <View style={styles.formSection}>
-              <Text style={styles.sectionHeader}>Document File References</Text>
-              
-              <AppDocumentPicker 
-                label="Passport Size Photograph" 
-                type="photo"
-                value={photo}
-                onFileSelected={setPhoto}
-                error={errors.photo}
-              />
-
-              <AppDocumentPicker 
-                label="Signature Scanned Copy" 
-                type="signature"
-                value={signature}
-                onFileSelected={setSignature}
-                error={errors.signature}
-              />
-
-              <View style={styles.separator} />
-
-              <Text style={styles.sectionHeader}>SSC Portal Auto-Fill Credentials</Text>
-              <Text style={styles.helperText}>
-                Optionally store your registration number and password. These will only be saved locally and used to auto-fill the login fields on ssc.gov.in.
-              </Text>
-
-              <FormInput 
-                label="Registration Number" 
-                value={regNo}
-                onChangeText={setRegNo}
-                placeholder="Registration Number / OTR ID"
-                autoCapitalize="none"
-              />
-
-              <View style={{ width: '100%' }}>
-                <FormInput 
-                  label="SSC Portal Password" 
-                  value={regPassword}
-                  onChangeText={setRegPassword}
-                  placeholder="Password"
-                  autoCapitalize="none"
-                  secureTextEntry={false} // visible for verification
-                />
+          <ScrollView contentContainerStyle={styles.scrollContent}>
+            {currentStep === 1 && (
+              <View style={styles.cardContainer}>
+                <Text style={styles.sectionHeader}>Personal Details (As in 10th Certificate)</Text>
                 
-                <TouchableOpacity 
-                  style={styles.generateBtn}
-                  onPress={handleGeneratePassword}
-                >
-                  <Ionicons name="key-outline" size={16} color="#3182ce" style={{ marginRight: 6 }} />
-                  <Text style={styles.generateBtnText}>Generate SSC Compliant Password</Text>
-                </TouchableOpacity>
+                <FormInput 
+                  label="Full Candidate Name" 
+                  value={fullName}
+                  onChangeText={setFullName}
+                  placeholder="e.g. HARISH KUMAR"
+                  error={errors.fullName}
+                  required
+                  autoCapitalize="characters"
+                />
+
+                <FormInput 
+                  label="Father's Name" 
+                  value={fatherName}
+                  onChangeText={setFatherName}
+                  placeholder="e.g. RAMESH CHANDRA"
+                  error={errors.fatherName}
+                  required
+                  autoCapitalize="characters"
+                />
+
+                <FormInput 
+                  label="Mother's Name" 
+                  value={motherName}
+                  onChangeText={setMotherName}
+                  placeholder="e.g. SUNEETA DEVI"
+                  error={errors.motherName}
+                  required
+                  autoCapitalize="characters"
+                />
+
+                <FormInput 
+                  label="Date of Birth" 
+                  value={dob}
+                  onChangeText={setDob}
+                  placeholder="YYYY-MM-DD"
+                  error={errors.dob}
+                  required
+                />
+
+                <View style={styles.dropdownContainer}>
+                  <Text style={styles.dropdownLabel}>Gender *</Text>
+                  <View style={styles.row}>
+                    {['Male', 'Female', 'Transgender'].map((g) => (
+                      <TouchableOpacity 
+                        key={g}
+                        style={[styles.radioBtn, gender === g && styles.radioBtnActive]}
+                        onPress={() => setGender(g as any)}
+                      >
+                        <Text style={[styles.radioBtnText, gender === g && styles.radioBtnTextActive]}>{g}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  {errors.gender ? <Text style={styles.fieldError}>{errors.gender}</Text> : null}
+                </View>
+
+                <View style={styles.dropdownContainer}>
+                  <Text style={styles.dropdownLabel}>Category *</Text>
+                  <View style={styles.rowWrap}>
+                    {['UR', 'OBC', 'SC', 'ST', 'EWS'].map((c) => (
+                      <TouchableOpacity 
+                        key={c}
+                        style={[styles.radioBtn, category === c && styles.radioBtnActive, { marginBottom: 8 }]}
+                        onPress={() => setCategory(c as any)}
+                      >
+                        <Text style={[styles.radioBtnText, category === c && styles.radioBtnTextActive]}>{c}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  {errors.category ? <Text style={styles.fieldError}>{errors.category}</Text> : null}
+                </View>
+
+                <View style={styles.dropdownContainer}>
+                  <Text style={styles.dropdownLabel}>Minority Status</Text>
+                  <View style={styles.row}>
+                    <TouchableOpacity 
+                      style={[styles.radioBtn, minorityStatus === true && styles.radioBtnActive]}
+                      onPress={() => setMinorityStatus(true)}
+                    >
+                      <Text style={[styles.radioBtnText, minorityStatus === true && styles.radioBtnTextActive]}>Yes</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity 
+                      style={[styles.radioBtn, minorityStatus === false && styles.radioBtnActive]}
+                      onPress={() => setMinorityStatus(false)}
+                    >
+                      <Text style={[styles.radioBtnText, minorityStatus === false && styles.radioBtnTextActive]}>No</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
               </View>
+            )}
 
+            {currentStep === 2 && (
+              <View style={styles.cardContainer}>
+                <Text style={styles.sectionHeader}>Contact Information</Text>
+                
+                <FormInput 
+                  label="Email Address" 
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="e.g. candidate@domain.com"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  error={errors.email}
+                  required
+                />
+
+                <FormInput 
+                  label="Mobile Number" 
+                  value={phone}
+                  onChangeText={setPhone}
+                  placeholder="10-digit mobile number"
+                  keyboardType="phone-pad"
+                  maxLength={10}
+                  error={errors.phone}
+                  required
+                />
+
+                <FormInput 
+                  label="Permanent Address" 
+                  value={address}
+                  onChangeText={setAddress}
+                  placeholder="Enter complete postal address with PIN code"
+                  multiline
+                  numberOfLines={3}
+                  style={{ height: 80, textAlignVertical: 'top', paddingTop: 8 }}
+                  error={errors.address}
+                  required
+                />
+              </View>
+            )}
+
+            {currentStep === 3 && (
+              <View style={styles.cardContainer}>
+                <Text style={styles.sectionHeader}>Matriculation (10th) Records *</Text>
+                
+                <FormInput 
+                  label="10th Board Name" 
+                  value={tenthBoard}
+                  onChangeText={setTenthBoard}
+                  placeholder="e.g. CBSE, ICSE, UP Board"
+                  error={errors['tenth.boardOrUniversity']}
+                  required
+                />
+                <View style={styles.row}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <FormInput 
+                      label="Roll Number" 
+                      value={tenthRoll}
+                      onChangeText={setTenthRoll}
+                      placeholder="10th Roll No"
+                      error={errors['tenth.rollNo']}
+                      required
+                    />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 8 }}>
+                    <FormInput 
+                      label="Passing Year" 
+                      value={tenthYear}
+                      onChangeText={setTenthYear}
+                      placeholder="e.g. 2018"
+                      keyboardType="numeric"
+                      maxLength={4}
+                      error={errors['tenth.passingYear']}
+                      required
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.dropdownContainer}>
+                  <Text style={styles.dropdownLabel}>Score Type</Text>
+                  <View style={styles.row}>
+                    <TouchableOpacity 
+                      style={[styles.radioBtn, tenthScoreType === 'Percentage' && styles.radioBtnActive]}
+                      onPress={() => setTenthScoreType('Percentage')}
+                    >
+                      <Text style={[styles.radioBtnText, tenthScoreType === 'Percentage' && styles.radioBtnTextActive]}>Percentage</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity 
+                      style={[styles.radioBtn, tenthScoreType === 'CGPA' && styles.radioBtnActive]}
+                      onPress={() => setTenthScoreType('CGPA')}
+                    >
+                      <Text style={[styles.radioBtnText, tenthScoreType === 'CGPA' && styles.radioBtnTextActive]}>CGPA</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <FormInput 
+                  label={tenthScoreType === 'Percentage' ? "Percentage (%)" : "CGPA (Out of 10)"}
+                  value={tenthScore}
+                  onChangeText={setTenthScore}
+                  placeholder={tenthScoreType === 'Percentage' ? "e.g. 84.5" : "e.g. 8.8"}
+                  keyboardType="numeric"
+                  error={errors['tenth.score']}
+                  required
+                />
+
+                <View style={styles.separator} />
+
+                <Text style={styles.sectionHeader}>12th Records (Optional)</Text>
+                
+                <FormInput 
+                  label="12th Board Name" 
+                  value={twelfthBoard}
+                  onChangeText={setTwelfthBoard}
+                  placeholder="e.g. CBSE, UP Board"
+                  error={errors['twelfth.boardOrUniversity']}
+                />
+                <View style={styles.row}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <FormInput 
+                      label="Roll Number" 
+                      value={twelfthRoll}
+                      onChangeText={setTwelfthRoll}
+                      placeholder="12th Roll No"
+                      error={errors['twelfth.rollNo']}
+                    />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 8 }}>
+                    <FormInput 
+                      label="Passing Year" 
+                      value={twelfthYear}
+                      onChangeText={setTwelfthYear}
+                      placeholder="e.g. 2020"
+                      keyboardType="numeric"
+                      maxLength={4}
+                      error={errors['twelfth.passingYear']}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.dropdownContainer}>
+                  <Text style={styles.dropdownLabel}>Score Type</Text>
+                  <View style={styles.row}>
+                    <TouchableOpacity 
+                      style={[styles.radioBtn, twelfthScoreType === 'Percentage' && styles.radioBtnActive]}
+                      onPress={() => twelfthScoreType !== 'Percentage' && setTwelfthScoreType('Percentage')}
+                    >
+                      <Text style={[styles.radioBtnText, twelfthScoreType === 'Percentage' && styles.radioBtnTextActive]}>Percentage</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity 
+                      style={[styles.radioBtn, twelfthScoreType === 'CGPA' && styles.radioBtnActive]}
+                      onPress={() => twelfthScoreType !== 'CGPA' && setTwelfthScoreType('CGPA')}
+                    >
+                      <Text style={[styles.radioBtnText, twelfthScoreType === 'CGPA' && styles.radioBtnTextActive]}>CGPA</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <FormInput 
+                  label={twelfthScoreType === 'Percentage' ? "Percentage (%)" : "CGPA"}
+                  value={twelfthScore}
+                  onChangeText={setTwelfthScore}
+                  placeholder="e.g. 78.2"
+                  keyboardType="numeric"
+                  error={errors['twelfth.score']}
+                />
+
+                <View style={styles.separator} />
+
+                <Text style={styles.sectionHeader}>Graduation Records (Optional)</Text>
+                
+                <FormInput 
+                  label="Degree Name & Discipline" 
+                  value={gradDegree}
+                  onChangeText={setGradDegree}
+                  placeholder="e.g. B.Tech Computer Science"
+                  error={errors['graduation.rollNo']}
+                />
+
+                <FormInput 
+                  label="University / Institute" 
+                  value={gradUniv}
+                  onChangeText={setGradUniv}
+                  placeholder="e.g. Delhi University"
+                  error={errors['graduation.boardOrUniversity']}
+                />
+
+                <View style={styles.row}>
+                  <View style={{ flex: 1, marginRight: 8 }}>
+                    <FormInput 
+                      label="Graduation Passing Year" 
+                      value={gradYear}
+                      onChangeText={setGradYear}
+                      placeholder="e.g. 2023"
+                      keyboardType="numeric"
+                      maxLength={4}
+                      error={errors['graduation.passingYear']}
+                    />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 8 }}>
+                    <FormInput 
+                      label={gradScoreType === 'Percentage' ? "Percentage (%)" : "CGPA"}
+                      value={gradScore}
+                      onChangeText={setGradScore}
+                      placeholder="e.g. 72.4"
+                      keyboardType="numeric"
+                      error={errors['graduation.score']}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.dropdownContainer}>
+                  <Text style={styles.dropdownLabel}>Score Type</Text>
+                  <View style={styles.row}>
+                    <TouchableOpacity 
+                      style={[styles.radioBtn, gradScoreType === 'Percentage' && styles.radioBtnActive]}
+                      onPress={() => gradScoreType !== 'Percentage' && setGradScoreType('Percentage')}
+                    >
+                      <Text style={[styles.radioBtnText, gradScoreType === 'Percentage' && styles.radioBtnTextActive]}>Percentage</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity 
+                      style={[styles.radioBtn, gradScoreType === 'CGPA' && styles.radioBtnActive]}
+                      onPress={() => gradScoreType !== 'CGPA' && setGradScoreType('CGPA')}
+                    >
+                      <Text style={[styles.radioBtnText, gradScoreType === 'CGPA' && styles.radioBtnTextActive]}>CGPA</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {currentStep === 4 && (
+              <View style={styles.cardContainer}>
+                <Text style={styles.sectionHeader}>Identity & Document References</Text>
+                
+                <FormInput 
+                  label="Aadhaar Card Number" 
+                  value={aadhaarNumber}
+                  onChangeText={setAadhaarNumber}
+                  placeholder="12-digit Aadhaar Number"
+                  keyboardType="numeric"
+                  maxLength={12}
+                  secureTextEntry={true}
+                  error={errors.aadhaarNumber}
+                  required
+                />
+
+                <AppDocumentPicker 
+                  label="Signature Scanned Copy" 
+                  type="signature"
+                  value={signature}
+                  onFileSelected={setSignature}
+                  error={errors.signature}
+                />
+
+                <View style={styles.separator} />
+
+                <Text style={styles.sectionHeader}>SSC Portal Auto-Fill Credentials</Text>
+                <Text style={styles.helperText}>
+                  Optionally store your registration number and password. These will only be saved locally and used to auto-fill the login fields on ssc.gov.in.
+                </Text>
+
+                <FormInput 
+                  label="Registration Number" 
+                  value={regNo}
+                  onChangeText={setRegNo}
+                  placeholder="Registration Number / OTR ID"
+                  autoCapitalize="none"
+                />
+
+                <View style={{ width: '100%' }}>
+                  <FormInput 
+                    label="SSC Portal Password" 
+                    value={regPassword}
+                    onChangeText={setRegPassword}
+                    placeholder="Password"
+                    autoCapitalize="none"
+                    secureTextEntry={false}
+                  />
+                  
+                  <TouchableOpacity 
+                    style={styles.generateBtn}
+                    onPress={handleGeneratePassword}
+                  >
+                    <Ionicons name="key-outline" size={16} color="#4f46e5" style={{ marginRight: 6 }} />
+                    <Text style={styles.generateBtnText}>Generate SSC Compliant Password</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </ScrollView>
+
+          <View style={styles.footerContainer}>
+            <View style={styles.buttonRow}>
+              {currentStep > 1 && (
+                <TouchableOpacity 
+                  style={[styles.navButton, styles.backButton]}
+                  onPress={handleBack}
+                >
+                  <Ionicons name="arrow-back" size={18} color="#4f46e5" style={{ marginRight: 6 }} />
+                  <Text style={styles.backButtonText}>Back</Text>
+                </TouchableOpacity>
+              )}
+              
+              {currentStep < 4 ? (
+                <TouchableOpacity 
+                  style={[styles.navButton, styles.nextButton]}
+                  onPress={handleNext}
+                >
+                  <Text style={styles.nextButtonText}>Next</Text>
+                  <Ionicons name="arrow-forward" size={18} color="#fff" style={{ marginLeft: 6 }} />
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity 
+                  style={[styles.navButton, styles.saveButton]}
+                  onPress={handleSaveProfile}
+                >
+                  <Ionicons name="lock-closed" size={18} color="#fff" style={{ marginRight: 6 }} />
+                  <Text style={styles.saveButtonText}>Validate & Lock</Text>
+                </TouchableOpacity>
+              )}
             </View>
-          )}
-
-          <TouchableOpacity 
-            style={styles.saveButton}
-            onPress={handleSaveProfile}
-          >
-            <Ionicons name="lock-closed" size={18} color="#fff" style={{ marginRight: 8 }} />
-            <Text style={styles.saveButtonText}>Validate & Lock Profile Securely</Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </View>
+          </View>
+        </View>
+      </SafeAreaView>
     </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#eef2ff',
+  },
   container: {
     flex: 1,
-    backgroundColor: '#f7fafc',
+    backgroundColor: '#eef2ff',
   },
-  tabBar: {
+  wizardHeader: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     backgroundColor: '#fff',
+    paddingVertical: 14,
+    paddingHorizontal: 20,
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
-    height: 50,
+    shadowColor: '#4f46e5',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
   },
-  tab: {
-    flex: 1,
-    justifyContent: 'center',
+  stepWrapper: {
     alignItems: 'center',
-    flexDirection: 'row',
+    zIndex: 2,
   },
-  activeTab: {
-    borderBottomWidth: 2,
-    borderBottomColor: '#3182ce',
+  stepCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
-  tabText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#718096',
-    marginLeft: 6,
+  stepCircleActive: {
+    backgroundColor: '#4f46e5',
+    borderColor: '#c7d2fe',
+    borderWidth: 2,
+    shadowColor: '#4f46e5',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    elevation: 4,
   },
-  activeTabText: {
-    color: '#3182ce',
+  stepCircleCompleted: {
+    backgroundColor: '#10b981',
+    borderColor: '#a7f3d0',
+    borderWidth: 1,
+  },
+  stepNumber: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#64748b',
+  },
+  stepNumberActive: {
+    color: '#fff',
+  },
+  stepLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748b',
+  },
+  stepLabelActive: {
+    color: '#4f46e5',
+  },
+  stepConnector: {
+    flex: 1,
+    height: 3,
+    backgroundColor: '#e2e8f0',
+    marginTop: -16,
+    marginHorizontal: -8,
+    zIndex: 1,
+  },
+  stepConnectorCompleted: {
+    backgroundColor: '#10b981',
   },
   scrollContent: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 120,
   },
-  formSection: {
+  cardContainer: {
     backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 16,
+    borderRadius: 16,
+    padding: 18,
     borderWidth: 1,
     borderColor: '#e2e8f0',
-    marginBottom: 20,
+    marginBottom: 16,
+    shadowColor: '#4f46e5',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 3,
   },
   sectionHeader: {
     fontSize: 16,
-    fontWeight: '700',
-    color: '#2d3748',
+    fontWeight: '800',
+    color: '#1e293b',
     marginBottom: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#edf2f7',
+    borderBottomColor: '#f1f5f9',
     paddingBottom: 8,
   },
   separator: {
@@ -686,8 +841,8 @@ const styles = StyleSheet.create({
   },
   dropdownLabel: {
     fontSize: 14,
-    fontWeight: '600',
-    color: '#2d3748',
+    fontWeight: '700',
+    color: '#475569',
     marginBottom: 8,
   },
   row: {
@@ -700,37 +855,37 @@ const styles = StyleSheet.create({
   },
   radioBtn: {
     flex: 1,
-    height: 40,
-    backgroundColor: '#f7fafc',
+    height: 42,
+    backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#e2e8f0',
-    borderRadius: 8,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     marginHorizontal: 4,
   },
   radioBtnActive: {
-    backgroundColor: '#ebf8ff',
-    borderColor: '#3182ce',
+    backgroundColor: '#e0e7ff',
+    borderColor: '#4f46e5',
   },
   radioBtnText: {
     fontSize: 13,
     color: '#4a5568',
-    fontWeight: '500',
-  },
-  radioBtnTextActive: {
-    color: '#2b6cb0',
     fontWeight: '600',
   },
+  radioBtnTextActive: {
+    color: '#4f46e5',
+    fontWeight: '700',
+  },
   fieldError: {
-    color: '#e53e3e',
+    color: '#ef4444',
     fontSize: 12,
     marginTop: 4,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   helperText: {
     fontSize: 12,
-    color: '#718096',
+    color: '#64748b',
     marginBottom: 12,
     lineHeight: 18,
   },
@@ -742,21 +897,64 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   generateBtnText: {
-    color: '#3182ce',
+    color: '#4f46e5',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  footerContainer: {
+    backgroundColor: '#fff',
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 10,
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  navButton: {
+    flex: 1,
+    height: 50,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backButton: {
+    borderColor: '#4f46e5',
+    borderWidth: 2,
+    marginRight: 8,
+    backgroundColor: '#fff',
+  },
+  backButtonText: {
+    color: '#4f46e5',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  nextButton: {
+    backgroundColor: '#4f46e5',
+    shadowColor: '#4f46e5',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  nextButtonText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '700',
   },
   saveButton: {
-    backgroundColor: '#3182ce',
-    borderRadius: 8,
-    height: 50,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#3182ce',
-    shadowOffset: { width: 0, height: 2 },
+    backgroundColor: '#10b981',
+    shadowColor: '#10b981',
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
-    shadowRadius: 4,
+    shadowRadius: 6,
     elevation: 3,
   },
   saveButtonText: {

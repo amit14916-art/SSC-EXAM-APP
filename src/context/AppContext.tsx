@@ -79,6 +79,7 @@ const initialProfileTemplate: ProfileData = {
     scoreType: 'Percentage',
     score: '',
   },
+  aadhaarNumber: '',
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {

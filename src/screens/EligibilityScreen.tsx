@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppState } from '../context/AppContext';
 import { checkEligibility } from '../utils/eligibilityEngine';
@@ -24,71 +25,75 @@ export const EligibilityScreen: React.FC<EligibilityScreenProps> = ({ onApply, o
 
   if (!isRegistered || !profile) {
     return (
-      <View style={styles.emptyContainer}>
-        <Ionicons name="document-text-outline" size={64} color="#a0aec0" />
-        <Text style={styles.emptyTitle}>OTR Profile Required</Text>
-        <Text style={styles.emptyText}>
-          You must create and validate your OTR registration profile first to calculate your eligibility for SSC exams.
-        </Text>
-        <TouchableOpacity 
-          style={styles.setupBtn}
-          onPress={onNavigateToProfile}
-        >
-          <Text style={styles.setupBtnText}>Set Up OTR Profile</Text>
-        </TouchableOpacity>
-      </View>
+      <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
+        <View style={styles.emptyContainer}>
+          <Ionicons name="document-text-outline" size={64} color="#a0aec0" />
+          <Text style={styles.emptyTitle}>OTR Profile Required</Text>
+          <Text style={styles.emptyText}>
+            You must create and validate your OTR registration profile first to calculate your eligibility for SSC exams.
+          </Text>
+          <TouchableOpacity 
+            style={styles.setupBtn}
+            onPress={onNavigateToProfile}
+          >
+            <Text style={styles.setupBtnText}>Set Up OTR Profile</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-      <View style={styles.summaryCard}>
-        <View style={styles.summaryHeader}>
-          <Text style={styles.summaryTitle}>Candidate Profile Overview</Text>
-          <TouchableOpacity onPress={onNavigateToProfile}>
-            <Text style={styles.editLink}>Edit Profile</Text>
-          </TouchableOpacity>
-        </View>
+    <SafeAreaView style={styles.safeArea} edges={['bottom', 'left', 'right']}>
+      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+        <View style={styles.summaryCard}>
+          <View style={styles.summaryHeader}>
+            <Text style={styles.summaryTitle}>Candidate Profile Overview</Text>
+            <TouchableOpacity onPress={onNavigateToProfile}>
+              <Text style={styles.editLink}>Edit Profile</Text>
+            </TouchableOpacity>
+          </View>
 
-        <View style={styles.grid}>
-          <View style={styles.gridItem}>
-            <Text style={styles.gridLabel}>Name</Text>
-            <Text style={styles.gridValue} numberOfLines={1}>{profile.fullName || '-'}</Text>
+          <View style={styles.grid}>
+            <View style={styles.gridItem}>
+              <Text style={styles.gridLabel}>Name</Text>
+              <Text style={styles.gridValue} numberOfLines={1}>{profile.fullName || '-'}</Text>
+            </View>
+            <View style={styles.gridItem}>
+              <Text style={styles.gridLabel}>Category</Text>
+              <Text style={styles.gridValue}>{profile.category || '-'}</Text>
+            </View>
+            <View style={styles.gridItem}>
+              <Text style={styles.gridLabel}>Date of Birth</Text>
+              <Text style={styles.gridValue}>{profile.dob || '-'}</Text>
+            </View>
+            <View style={styles.gridItem}>
+              <Text style={styles.gridLabel}>Qualifications</Text>
+              <Text style={styles.gridValue} numberOfLines={1}>
+                {profile.graduation ? 'Graduation' : profile.twelfth ? '12th Class' : '10th Class'}
+              </Text>
+            </View>
           </View>
-          <View style={styles.gridItem}>
-            <Text style={styles.gridLabel}>Category</Text>
-            <Text style={styles.gridValue}>{profile.category || '-'}</Text>
-          </View>
-          <View style={styles.gridItem}>
-            <Text style={styles.gridLabel}>Date of Birth</Text>
-            <Text style={styles.gridValue}>{profile.dob || '-'}</Text>
-          </View>
-          <View style={styles.gridItem}>
-            <Text style={styles.gridLabel}>Qualifications</Text>
-            <Text style={styles.gridValue} numberOfLines={1}>
-              {profile.graduation ? 'Graduation' : profile.twelfth ? '12th Class' : '10th Class'}
+
+          <View style={styles.statusBanner}>
+            <Ionicons name="information-circle" size={18} color="#2b6cb0" />
+            <Text style={styles.bannerText}>
+              You are currently eligible for <Text style={{ fontWeight: '700' }}>{countEligible} out of 4</Text> core SSC exam sectors.
             </Text>
           </View>
         </View>
 
-        <View style={styles.statusBanner}>
-          <Ionicons name="information-circle" size={18} color="#2b6cb0" />
-          <Text style={styles.bannerText}>
-            You are currently eligible for <Text style={{ fontWeight: '700' }}>{countEligible} out of 4</Text> core SSC exam sectors.
-          </Text>
-        </View>
-      </View>
-
-      <Text style={styles.sectionTitle}>Sector Eligibility Details</Text>
-      
-      {eligibilityResults.map((result) => (
-        <EligibilityCard 
-          key={result.examCode}
-          result={result}
-          onApplyPress={onApply}
-        />
-      ))}
-    </ScrollView>
+        <Text style={styles.sectionTitle}>Sector Eligibility Details</Text>
+        
+        {eligibilityResults.map((result) => (
+          <EligibilityCard 
+            key={result.examCode}
+            result={result}
+            onApplyPress={onApply}
+          />
+        ))}
+      </ScrollView>
+    </SafeAreaView>
   );
 };
 
@@ -97,9 +102,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#f7fafc',
   },
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#f7fafc',
+  },
   scrollContent: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 100,
   },
   emptyContainer: {
     flex: 1,

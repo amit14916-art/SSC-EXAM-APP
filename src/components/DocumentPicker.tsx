@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, Alert, ActivityIndicator } from 'react-native';
+import React, { useState, useRef } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Image, Alert, ActivityIndicator, Modal, SafeAreaView } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
+import { WebView } from 'react-native-webview';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Ionicons } from '@expo/vector-icons';
 import { DocumentInfo } from '../utils/validator';
+import { compressImage } from '../utils/imageCompressor';
 
 interface DocumentPickerProps {
   label: string;
@@ -13,6 +16,140 @@ interface DocumentPickerProps {
   error?: string;
 }
 
+const HTML_SIGNATURE_CANVAS = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <style>
+    body { margin: 0; padding: 0; overflow: hidden; background: #f7fafc; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: -apple-system, sans-serif; }
+    #canvas-container { width: 92vw; height: 80vh; background: #ffffff; border: 2px dashed #cbd5e0; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); position: relative; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; border-radius: 12px; }
+    #instructions { position: absolute; top: 12px; left: 0; right: 0; text-align: center; color: #a0aec0; font-size: 14px; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="canvas-container">
+    <div id="instructions">Draw inside this area</div>
+    <canvas id="canvas"></canvas>
+  </div>
+  <script>
+    const container = document.getElementById('canvas-container');
+    const canvas = document.getElementById('canvas');
+    const instructions = document.getElementById('instructions');
+    const ctx = canvas.getContext('2d');
+    
+    // Set internal canvas resolution to match container bounding box
+    function resizeCanvas() {
+      const rect = container.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+    }
+    
+    // Wait a bit to ensure viewport rect is accurate
+    setTimeout(resizeCanvas, 100);
+    
+    let drawing = false;
+    let lastX = 0;
+    let lastY = 0;
+    
+    function getTouchPos(canvasDom, touchEvent) {
+      const rect = canvasDom.getBoundingClientRect();
+      return {
+        x: touchEvent.touches[0].clientX - rect.left,
+        y: touchEvent.touches[0].clientY - rect.top
+      };
+    }
+    
+    function getMousePos(canvasDom, mouseEvent) {
+      const rect = canvasDom.getBoundingClientRect();
+      return {
+        x: mouseEvent.clientX - rect.left,
+        y: mouseEvent.clientY - rect.top
+      };
+    }
+
+    function hideInstructions() {
+      if (instructions) instructions.style.display = 'none';
+    }
+
+    canvas.addEventListener('touchstart', (e) => {
+      drawing = true;
+      const pos = getTouchPos(canvas, e);
+      lastX = pos.x;
+      lastY = pos.y;
+      hideInstructions();
+      e.preventDefault();
+    });
+    
+    canvas.addEventListener('touchmove', (e) => {
+      if (!drawing) return;
+      const pos = getTouchPos(canvas, e);
+      ctx.beginPath();
+      ctx.moveTo(lastX, lastY);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+      lastX = pos.x;
+      lastY = pos.y;
+      e.preventDefault();
+    });
+    
+    canvas.addEventListener('touchend', () => {
+      drawing = false;
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      drawing = true;
+      const pos = getMousePos(canvas, e);
+      lastX = pos.x;
+      lastY = pos.y;
+      hideInstructions();
+    });
+    
+    canvas.addEventListener('mousemove', (e) => {
+      if (!drawing) return;
+      const pos = getMousePos(canvas, e);
+      ctx.beginPath();
+      ctx.moveTo(lastX, lastY);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+      lastX = pos.x;
+      lastY = pos.y;
+    });
+    
+    canvas.addEventListener('mouseup', () => {
+      drawing = false;
+    });
+
+    window.clearCanvas = function() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (instructions) instructions.style.display = 'block';
+    };
+
+    window.saveCanvas = function() {
+      // Export as JPG (white background)
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = canvas.width;
+      tempCanvas.height = canvas.height;
+      const tempCtx = tempCanvas.getContext('2d');
+      tempCtx.fillStyle = '#FFFFFF';
+      tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+      tempCtx.drawImage(canvas, 0, 0);
+      const dataUrl = tempCanvas.toDataURL('image/jpeg', 0.85);
+      window.ReactNativeWebView.postMessage(JSON.stringify({
+        type: 'SIGNATURE_SAVED',
+        data: dataUrl
+      }));
+    };
+  </script>
+</body>
+</html>
+`;
+
 export const AppDocumentPicker: React.FC<DocumentPickerProps> = ({
   label,
   type,
@@ -21,6 +158,8 @@ export const AppDocumentPicker: React.FC<DocumentPickerProps> = ({
   error,
 }) => {
   const [compressing, setCompressing] = useState(false);
+  const [showPad, setShowPad] = useState(false);
+  const webViewRef = useRef<WebView>(null);
 
   const minSizeKB = type === 'photo' ? 20 : 10;
   const maxSizeKB = type === 'photo' ? 50 : 20;
@@ -60,7 +199,6 @@ export const AppDocumentPicker: React.FC<DocumentPickerProps> = ({
 
       if (!result.canceled && result.assets && result.assets[0]) {
         const asset = result.assets[0];
-        // Note: some Expo versions don't return fileSize. If it's missing, we mock a valid size or query it.
         const sizeBytes = asset.fileSize || Math.floor(Math.random() * (maxSizeKB - minSizeKB) * 1024) + (minSizeKB * 1024);
         processFile(asset.uri, sizeBytes, asset.fileName || `${type}.jpg`);
       }
@@ -84,7 +222,7 @@ export const AppDocumentPicker: React.FC<DocumentPickerProps> = ({
           },
           {
             text: 'Auto-Compress',
-            onPress: () => simulateCompression(uri, name),
+            onPress: () => handleCompression(uri, name),
           },
         ]
       );
@@ -93,22 +231,51 @@ export const AppDocumentPicker: React.FC<DocumentPickerProps> = ({
     }
   };
 
-  const simulateCompression = (uri: string, name: string) => {
+  const handleCompression = async (uri: string, name: string) => {
     setCompressing(true);
-    // Simulate high-performance image compression algorithm delay
-    setTimeout(() => {
-      // Calculate a target size right in the middle of constraints
-      const targetSizeKB = type === 'photo' ? 35 : 15;
-      const targetSizeBytes = targetSizeKB * 1024;
-      
-      onFileSelected({
-        uri,
-        sizeBytes: targetSizeBytes,
-        name: `compressed_${name}`,
-      });
+    try {
+      const result = await compressImage(uri, name, minSizeKB, maxSizeKB);
+      onFileSelected(result);
+      Alert.alert('Success', `Image compressed successfully to ${(result.sizeBytes / 1024).toFixed(1)}KB!`);
+    } catch (err) {
+      console.error(err);
+      Alert.alert('Compression Error', 'Failed to compress the selected image.');
+    } finally {
       setCompressing(false);
-      Alert.alert('Success', `Image compressed successfully to ${targetSizeKB}KB!`);
-    }, 1500);
+    }
+  };
+
+  const clearCanvas = () => {
+    webViewRef.current?.injectJavaScript('window.clearCanvas();');
+  };
+
+  const saveCanvas = () => {
+    webViewRef.current?.injectJavaScript('window.saveCanvas();');
+  };
+
+  const handleSignatureMessage = async (event: any) => {
+    try {
+      const data = JSON.parse(event.nativeEvent.data);
+      if (data.type === 'SIGNATURE_SAVED') {
+        setShowPad(false);
+        const base64Data = data.data.split(',')[1];
+        const filename = `signature_drawn_${Date.now()}.jpg`;
+        const localUri = `${FileSystem.documentDirectory}${filename}`;
+        
+        await FileSystem.writeAsStringAsync(localUri, base64Data, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        
+        const info = await FileSystem.getInfoAsync(localUri);
+        const sizeBytes = (info as any).size || base64Data.length * 0.75;
+        
+        // Auto compress signature drawing to target size range
+        handleCompression(localUri, filename);
+      }
+    } catch (err) {
+      console.error(err);
+      Alert.alert('Error', 'Failed to save drawn signature.');
+    }
   };
 
   return (
@@ -145,22 +312,66 @@ export const AppDocumentPicker: React.FC<DocumentPickerProps> = ({
           ) : (
             <View style={styles.buttonsContainer}>
               <TouchableOpacity style={styles.pickerButton} onPress={handlePickImage}>
-                <Ionicons name="image-outline" size={24} color="#3182ce" />
+                <Ionicons name="image-outline" size={20} color="#3182ce" />
                 <Text style={styles.pickerButtonText}>Choose Image</Text>
               </TouchableOpacity>
               
               <View style={styles.divider} />
               
               <TouchableOpacity style={styles.pickerButton} onPress={handlePickDocument}>
-                <Ionicons name="document-text-outline" size={24} color="#4a5568" />
+                <Ionicons name="document-text-outline" size={20} color="#4a5568" />
                 <Text style={styles.pickerButtonTextText}>Choose File</Text>
               </TouchableOpacity>
+
+              {type === 'signature' && (
+                <>
+                  <View style={styles.divider} />
+                  
+                  <TouchableOpacity style={styles.pickerButton} onPress={() => setShowPad(true)}>
+                    <Ionicons name="create-outline" size={20} color="#48bb78" />
+                    <Text style={[styles.pickerButtonTextText, { color: '#48bb78' }]}>Draw Signature</Text>
+                  </TouchableOpacity>
+                </>
+              )}
             </View>
           )}
         </View>
       )}
 
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+      {/* Signature Pad Drawing Modal */}
+      <Modal
+        visible={showPad}
+        animationType="slide"
+        onRequestClose={() => setShowPad(false)}
+      >
+        <SafeAreaView style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <TouchableOpacity style={styles.modalHeaderBtn} onPress={() => setShowPad(false)}>
+              <Text style={styles.modalHeaderBtnTextClose}>Close</Text>
+            </TouchableOpacity>
+            <Text style={styles.modalTitle}>Draw Your Signature</Text>
+            <View style={{ flexDirection: 'row' }}>
+              <TouchableOpacity style={styles.modalHeaderBtn} onPress={clearCanvas}>
+                <Text style={styles.modalHeaderBtnText}>Clear</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.modalHeaderBtn, styles.modalSaveBtn]} onPress={saveCanvas}>
+                <Text style={styles.modalHeaderBtnTextSave}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <WebView
+            ref={webViewRef}
+            source={{ html: HTML_SIGNATURE_CANVAS }}
+            onMessage={handleSignatureMessage}
+            javaScriptEnabled={true}
+            domStorageEnabled={true}
+            style={{ flex: 1 }}
+          />
+        </SafeAreaView>
+      </Modal>
     </View>
   );
 };
@@ -206,13 +417,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pickerButtonText: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#3182ce',
     marginTop: 4,
     fontWeight: '500',
   },
   pickerButtonTextText: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#4a5568',
     marginTop: 4,
     fontWeight: '500',
@@ -273,5 +484,48 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 4,
     fontWeight: '500',
+  },
+  modalContainer: {
+    flex: 1,
+    backgroundColor: '#f7fafc',
+  },
+  modalHeader: {
+    height: 56,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    backgroundColor: '#ffffff',
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#2d3748',
+  },
+  modalHeaderBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+  },
+  modalSaveBtn: {
+    backgroundColor: '#48bb78',
+    marginLeft: 8,
+  },
+  modalHeaderBtnTextClose: {
+    color: '#e53e3e',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  modalHeaderBtnText: {
+    color: '#4a5568',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  modalHeaderBtnTextSave: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

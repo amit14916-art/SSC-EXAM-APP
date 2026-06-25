@@ -23,7 +23,13 @@
     },
     "plugins": [
       "expo-secure-store",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Sarkari Swarm requires Camera to complete SSC Live Photo Capture."
+        }
+      ]
     ]
   }
 }

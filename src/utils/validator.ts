@@ -62,6 +62,7 @@ export interface ProfileData {
   // Documents
   photo?: DocumentInfo;
   signature?: DocumentInfo;
+  aadhaarNumber?: string;
 }
 
 export const validateProfile = (profile: ProfileData): Record<string, string> => {
@@ -82,6 +83,13 @@ export const validateProfile = (profile: ProfileData): Record<string, string> =>
 
   if (!profile.gender) errors.gender = 'Gender is required';
   if (!profile.category) errors.category = 'Category is required';
+
+  // Identity Aadhaar Validation
+  if (!profile.aadhaarNumber) {
+    errors.aadhaarNumber = 'Aadhaar Number is required';
+  } else if (!/^\d{12}$/.test(profile.aadhaarNumber)) {
+    errors.aadhaarNumber = 'Aadhaar Number must be exactly 12 digits';
+  }
 
   // Contact
   if (!validateEmail(profile.email)) errors.email = 'Enter a valid email address';
